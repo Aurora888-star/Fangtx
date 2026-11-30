@@ -23,5 +23,8 @@ Thumbs.db
 *.tmp
 *.bak
 
+# 运行时上传文件
+backend/uploads/
+
 # 工具生成缓存
 .trae-html-share-packages/

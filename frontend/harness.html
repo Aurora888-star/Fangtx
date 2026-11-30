@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<!--
+  姓名：方天箫 | 学号：24001010733 | 时间：2026-11-25 | 大模型：Tencent Hunyuan Hy
+  文件：harness.html
+  说明：Harness Engineering 结构化抽取页面，包含商业评论文本结构化抽取与图像识别（OCR）两种模式。
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="方天箫 · 知乎的模仿与制作 · Harness Engineering 结构化抽取" />
+  <title>Harness Engineering · 知乎的模仿与制作</title>
+  <link rel="stylesheet" href="css/Fangtx_harness.css" />
+</head>
+<body>
+  <div class="Fangtx_bgGlow Fangtx_bgGlowLeft" aria-hidden="true"></div>
+  <div class="Fangtx_bgGlow Fangtx_bgGlowRight" aria-hidden="true"></div>
+
+  <div class="Fangtx_page">
+    <header class="Fangtx_topbar">
+      <div class="Fangtx_brand">
+        <span class="Fangtx_brandMark">知</span>
+        <span class="Fangtx_brandText">知乎 <em>模仿项目</em></span>
+      </div>
+      <a class="Fangtx_backLink" href="index.html">← 返回首页</a>
+    </header>
+
+    <main class="Fangtx_main">
+      <div class="Fangtx_pageHead">
+        <span class="Fangtx_badge">Harness Engineering</span>
+        <h1 class="Fangtx_pageTitle">自然语言 / 图像 → 结构化 JSON</h1>
+        <p class="Fangtx_pageSubtitle">通过受约束 Prompt 调用大模型，把商业评论与图片内容转换为稳定可解析的 JSON 数据。</p>
+      </div>
+
+      <section class="Fangtx_apiBar">
+        <div class="Fangtx_apiItem">
+          <span class="Fangtx_apiMethod">POST</span>
+          <span class="Fangtx_apiPath">/api/harness/extract</span>
+          <span class="Fangtx_apiDesc">文本结构化抽取</span>
+        </div>
+        <div class="Fangtx_apiItem">
+          <span class="Fangtx_apiMethod">POST</span>
+          <span class="Fangtx_apiPath">/api/harness/image</span>
+          <span class="Fangtx_apiDesc">图像识别 + OCR + 抽取</span>
+        </div>
+      </section>
+
+      <section class="Fangtx_workspace">
+        <div class="Fangtx_tabs" role="tablist" aria-label="模式选择">
+          <button class="Fangtx_tab Fangtx_tabActive" type="button" id="Fangtx_tabText" data-Fangtx_mode="text" role="tab" aria-selected="true">01 商业评论文本抽取</button>
+          <button class="Fangtx_tab" type="button" id="Fangtx_tabImage" data-Fangtx_mode="image" role="tab" aria-selected="false">02 图像识别（自选题目）</button>
+        </div>
+
+        <!-- 文本模式 -->
+        <div class="Fangtx_panel" id="Fangtx_panelText">
+          <div class="Fangtx_panelHead">
+            <div>
+              <h2>输入商业评论</h2>
+              <p>模型将输出整体情感、方面情感、实体、关键词、意图与建议。</p>
+            </div>
+            <button class="Fangtx_ghostBtn" type="button" id="Fangtx_sampleBtn">填入示例</button>
+          </div>
+          <textarea class="Fangtx_textarea" id="Fangtx_textInput" rows="7" placeholder="请输入一段商业评论，例如：手机轻薄手感很好，电池续航一整天，就是拍照夜景噪点太多，客服回复很慢。"></textarea>
+          <div class="Fangtx_actionBar">
+            <span class="Fangtx_hint">最多 4000 字 · 输入内容只用于本次接口调用</span>
+            <button class="Fangtx_primaryBtn" type="button" id="Fangtx_extractBtn">开始结构化抽取 →</button>
+          </div>
+        </div>
+
+        <!-- 图像模式 -->
+        <div class="Fangtx_panel Fangtx_hidden" id="Fangtx_panelImage">
+          <div class="Fangtx_panelHead">
+            <div>
+              <h2>上传图片进行识别</h2>
+              <p>识别图片内容、场景与物体，OCR 提取文字，并对文字做情感与实体抽取。</p>
+            </div>
+          </div>
+          <div class="Fangtx_uploadArea" id="Fangtx_uploadArea">
+            <input type="file" id="Fangtx_fileInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+            <label class="Fangtx_uploadLabel" for="Fangtx_fileInput">
+              <span class="Fangtx_uploadIcon">＋</span>
+              <strong>点击选择图片</strong>
+              <span class="Fangtx_hint">支持 PNG / JPEG / WebP / GIF，最大 4MB</span>
+            </label>
+          </div>
+          <div class="Fangtx_preview Fangtx_hidden" id="Fangtx_previewBox">
+            <img id="Fangtx_previewImg" alt="图片预览" />
+            <div class="Fangtx_previewInfo">
+              <strong id="Fangtx_fileName">未选择文件</strong>
+              <span id="Fangtx_fileInfo" class="Fangtx_hint"></span>
+            </div>
+            <button class="Fangtx_ghostBtn" type="button" id="Fangtx_changeFileBtn">更换图片</button>
+          </div>
+          <div class="Fangtx_actionBar">
+            <span class="Fangtx_hint" id="Fangtx_imageHint">请先上传图片</span>
+            <button class="Fangtx_primaryBtn" type="button" id="Fangtx_imageBtn" disabled>识别并抽取 →</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="Fangtx_resultSection">
+        <div class="Fangtx_resultHead">
+          <div>
+            <h2>结构化结果</h2>
+            <span class="Fangtx_status" id="Fangtx_status">等待输入…</span>
+          </div>
+          <button class="Fangtx_ghostBtn" type="button" id="Fangtx_rawToggle" aria-expanded="false">查看原始 JSON ▾</button>
+        </div>
+        <pre class="Fangtx_rawBox Fangtx_hidden" id="Fangtx_rawBox"></pre>
+
+        <div class="Fangtx_empty" id="Fangtx_empty">
+          <div class="Fangtx_emptyIcon">✦</div>
+          <p>还没有结果</p>
+          <span>选择一种模式并提交，结构化 JSON 将在这里展示</span>
+        </div>
+
+        <div class="Fangtx_result Fangtx_hidden" id="Fangtx_result">
+          <div class="Fangtx_overview" id="Fangtx_overview"></div>
+
+          <div class="Fangtx_grid">
+            <article class="Fangtx_card">
+              <h3>方面情感</h3>
+              <div id="Fangtx_aspects" class="Fangtx_list"></div>
+            </article>
+            <article class="Fangtx_card">
+              <h3>实体抽取</h3>
+              <div id="Fangtx_entities" class="Fangtx_chips"></div>
+            </article>
+            <article class="Fangtx_card">
+              <h3>关键词与建议</h3>
+              <div id="Fangtx_keywords" class="Fangtx_chips"></div>
+              <ul id="Fangtx_suggestions" class="Fangtx_suggestions"></ul>
+            </article>
+          </div>
+
+          <article class="Fangtx_card Fangtx_hidden" id="Fangtx_visionCard">
+            <h3>图像识别详情</h3>
+            <div id="Fangtx_visionInfo" class="Fangtx_visionInfo"></div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="Fangtx_footer">
+      <p>方天箫 · 24001010733 · 知乎的模仿与制作（模仿）</p>
+    </footer>
+  </div>
+
+  <script src="js/Fangtx_api.js"></script>
+  <script src="js/Fangtx_harness.js"></script>
+</body>
+</html>

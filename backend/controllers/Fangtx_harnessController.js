@@ -2,7 +2,7 @@
  * 姓名：方天箫 | 学号：24001010733 | 时间：2026-11-23 | 大模型：Tencent Hunyuan Hy
  * 文件：controllers/Fangtx_harnessController.js
  * 说明：Harness Engineering 结构化抽取控制器。通过受约束 Prompt + JSON 模式调用硅基流动 LLM，
- *       将商业评论文本或图片 OCR 结果转换为统一设计的 JSON 结构（情感分类、方面情感、实体抽取等）。
+ *       将商业评论文本或图像识别结果转换为统一设计的 JSON 结构（情感分类、实体抽取、图像内容识别、OCR 文字）。
  *       服务端控制台完整打印「发送给大模型的数据」与「从大模型接收到的数据」。
  */
 require('dotenv').config();
@@ -10,7 +10,7 @@ require('dotenv').config();
 const Fangtx_apiKey = process.env.SILICONFLOW_API_KEY || '';
 const Fangtx_apiUrl = process.env.SILICONFLOW_API_URL || 'https://api.siliconflow.cn/v1/chat/completions';
 const Fangtx_textModel = process.env.SILICONFLOW_MODEL || 'deepseek-ai/DeepSeek-V4-Flash';
-const Fangtx_visionModel = process.env.SILICONFLOW_VISION_MODEL || 'Qwen/Qwen2.5-VL-72B-Instruct';
+const Fangtx_visionModel = process.env.SILICONFLOW_VISION_MODEL || 'Qwen/Qwen3-VL-32B-Instruct';
 const Fangtx_promptVersion = 'Fangtx_harness_v1';
 const Fangtx_maxImageBytes = 4 * 1024 * 1024;
 
@@ -40,13 +40,21 @@ const Fangtx_outputSchema = {
     intent: 'praise | complaint | suggestion | question | other',
     suggestions: ['可执行建议，最多 3 条']
   },
-  ocr: { text: '图片中识别出的完整文字', language: 'zh-CN', image: { fileName: '文件名', mimeType: 'MIME 类型', size: '字节数' } },
+  imageRecognition: {
+    description: '图片内容整体描述',
+    scene: '场景类别',
+    objects: [{ name: '物体名称', category: '物体类别', confidence: '0~1 置信度' }],
+    text: '图片中 OCR 识别出的完整文字',
+    language: 'zh-CN',
+    image: { fileName: '文件名', mimeType: 'MIME 类型', size: '字节数' }
+  },
   meta: { model: '模型名', promptVersion: 'Fangtx_harness_v1', createdAt: 'ISO 时间', usage: 'token 用量', rawResponse: '原始响应' }
 };
 
 function Fangtx_buildSystemPrompt(Fangtx_mode) {
   const Fangtx_modeText = Fangtx_mode === 'image_ocr'
-    ? '输入是一张图片。请先做 OCR 逐字识别，把识别出的完整文字放入 ocr.text，再基于该文字完成情感与实体抽取；不得编造图片中不存在的内容。'
+    ? '输入是一张图片。请先识别图片内容：在 imageRecognition 中给出 description（图片内容描述）、scene（场景类别）、objects（物体名称/类别/0~1 置信度），并把 OCR 识别出的全部文字放入 text。' +
+      '再基于识别出的文字完成 result 中的情感与实体抽取；若图片中没有文字，则 result.overall.sentiment 设为 neutral，并在 summary 中说明未发现可分析的文字。不得编造图片中不存在的内容。'
     : '输入是一段商业评论文本，请直接从文本中抽取信息；aspects[].evidence 必须逐字引用原文片段，不得编造。';
 
   return '你是一个严格的信息抽取引擎，只输出 JSON，不输出任何解释、Markdown 或额外文字。\n' +
@@ -58,9 +66,12 @@ function Fangtx_buildSystemPrompt(Fangtx_mode) {
     '- intent 只能是 praise、complaint、suggestion、question、other 之一。\n' +
     '- entities[].type 只能是 人物、品牌、产品、地点、其他 之一；mentions 为整数。\n' +
     '- aspects 最多 8 条，entities 最多 10 条，keywords 最多 8 条，suggestions 最多 3 条。\n' +
-    '- 你返回的 JSON 必须只包含 result 对象（键名为 overall/aspects/entities/keywords/intent/suggestions），' +
-    '不要返回 task/source/schemaVersion/ocr/meta，这些字段由服务端补齐。\n' +
-    '输出 JSON 结构示例：' + JSON.stringify(Fangtx_outputSchema.result) + '\n' +
+    '- 文本模式只返回 result 对象（键名为 overall/aspects/entities/keywords/intent/suggestions）。\n' +
+    '- 图片模式返回 result 与 imageRecognition 两个对象；imageRecognition.objects 最多 10 个。\n' +
+    '- 不要返回 task/source/schemaVersion/meta，这些字段由服务端补齐。\n' +
+    '输出 JSON 结构示例：' + JSON.stringify(Fangtx_mode === 'image_ocr'
+      ? { result: Fangtx_outputSchema.result, imageRecognition: Fangtx_outputSchema.imageRecognition }
+      : { result: Fangtx_outputSchema.result }) + '\n' +
     '再次强调：回复必须是可被 JSON.parse 直接解析的单个 JSON 对象，不要包裹 ```json```。';
 }
 
@@ -105,7 +116,7 @@ function Fangtx_pickSentiment(Fangtx_value) {
 }
 
 // 服务端兜底归一化，保证返回 JSON 永远符合设计结构
-function Fangtx_normalize(Fangtx_parsed, Fangtx_task, Fangtx_source, Fangtx_ocr, Fangtx_meta) {
+function Fangtx_normalize(Fangtx_parsed, Fangtx_task, Fangtx_source, Fangtx_vision, Fangtx_meta) {
   const Fangtx_raw = Fangtx_parsed && typeof Fangtx_parsed === 'object' ? Fangtx_parsed : {};
   const Fangtx_resultRaw = Fangtx_raw.result && typeof Fangtx_raw.result === 'object' ? Fangtx_raw.result : Fangtx_raw;
   const Fangtx_overallRaw = Fangtx_resultRaw.overall && typeof Fangtx_resultRaw.overall === 'object' ? Fangtx_resultRaw.overall : {};
@@ -157,7 +168,7 @@ function Fangtx_normalize(Fangtx_parsed, Fangtx_task, Fangtx_source, Fangtx_ocr,
     source: Fangtx_source,
     schemaVersion: Fangtx_promptVersion,
     result: Fangtx_result,
-    ocr: Fangtx_ocr || null,
+    imageRecognition: Fangtx_vision || null,
     meta: {
       model: Fangtx_meta.model,
       promptVersion: Fangtx_promptVersion,
@@ -174,7 +185,7 @@ async function Fangtx_callLLM(Fangtx_messages, Fangtx_model) {
     model: Fangtx_model,
     messages: Fangtx_messages,
     temperature: 0.1,
-    max_tokens: 2048,
+    max_tokens: 3072,
     response_format: { type: 'json_object' }
   };
 
@@ -308,20 +319,36 @@ const Fangtx_ocr = async function Fangtx_ocr(Fangtx_req, Fangtx_res) {
           },
           {
             type: 'text',
-            text: '请先 OCR 识别图片中的全部文字，再做情感与实体抽取。只返回包含 result 对象的 JSON。'
+            text: '请识别图片内容（描述、场景、物体）并 OCR 出全部文字，再做情感与实体抽取。只返回包含 result 与 imageRecognition 两个对象的 JSON。'
           }
         ]
       }
     ];
     const Fangtx_llm = await Fangtx_callLLM(Fangtx_messages, Fangtx_visionModel);
-    const Fangtx_ocrInfo = {
-      text: String(Fangtx_llm.parsed.ocr && Fangtx_llm.parsed.ocr.text ||
-        Fangtx_llm.parsed.text || '').trim().slice(0, 4000),
-      language: String(Fangtx_llm.parsed.ocr && Fangtx_llm.parsed.ocr.language || 'zh-CN').slice(0, 20),
+    const Fangtx_visionRaw = Fangtx_llm.parsed.imageRecognition ||
+      Fangtx_llm.parsed.ocr || Fangtx_llm.parsed || {};
+    const Fangtx_objects = (Array.isArray(Fangtx_visionRaw.objects) ? Fangtx_visionRaw.objects : [])
+      .filter(function (Fangtx_item) { return Fangtx_item && typeof Fangtx_item === 'object'; })
+      .slice(0, 10)
+      .map(function (Fangtx_item) {
+        return {
+          name: String(Fangtx_item.name || '').trim().slice(0, 60),
+          category: String(Fangtx_item.category || '其他').trim().slice(0, 40),
+          confidence: Fangtx_clampScore(Fangtx_item.confidence, 0.8)
+        };
+      })
+      .filter(function (Fangtx_item) { return Fangtx_item.name; });
+
+    const Fangtx_visionInfo = {
+      description: String(Fangtx_visionRaw.description || '').trim().slice(0, 500),
+      scene: String(Fangtx_visionRaw.scene || '其他').trim().slice(0, 60),
+      objects: Fangtx_objects,
+      text: String(Fangtx_visionRaw.text || Fangtx_visionRaw.ocrText || '').trim().slice(0, 4000),
+      language: String(Fangtx_visionRaw.language || 'zh-CN').trim().slice(0, 20),
       image: { fileName: Fangtx_fileName, mimeType: Fangtx_mimeType, size: Fangtx_size }
     };
-    const Fangtx_source = Fangtx_ocrInfo.text || Fangtx_fileName;
-    const Fangtx_data = Fangtx_normalize(Fangtx_llm.parsed, 'image_ocr', Fangtx_source, Fangtx_ocrInfo, Fangtx_llm.meta);
+    const Fangtx_source = Fangtx_visionInfo.text || Fangtx_visionInfo.description || Fangtx_fileName;
+    const Fangtx_data = Fangtx_normalize(Fangtx_llm.parsed, 'image_ocr', Fangtx_source, Fangtx_visionInfo, Fangtx_llm.meta);
     return Fangtx_res.json({ code: 0, msg: '图片识别与结构化抽取成功', data: Fangtx_data });
   } catch (Fangtx_err) {
     console.error('[Fangtx][Harness] 图片识别异常:', Fangtx_err.message);

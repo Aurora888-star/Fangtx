@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const mammoth = require('mammoth');
 const AdmZip = require('adm-zip');
-const pdfParse = require('pdf-parse');
+const { PDFParse } = require('pdf-parse');
 const WordExtractor = require('word-extractor');
 
 // 根据扩展名解析文档为纯文本
@@ -96,8 +96,13 @@ function Fangtx_parsePpt(Fangtx_filePath) {
 // pdf：pdf-parse 提取
 async function Fangtx_parsePdf(Fangtx_filePath) {
   const Fangtx_buffer = fs.readFileSync(Fangtx_filePath);
-  const Fangtx_data = await pdfParse(Fangtx_buffer);
-  return Fangtx_data.text || '';
+  const Fangtx_parser = new PDFParse({ data: Fangtx_buffer });
+  try {
+    const Fangtx_data = await Fangtx_parser.getText();
+    return Fangtx_data.text || '';
+  } finally {
+    await Fangtx_parser.destroy();
+  }
 }
 
 // txt / md：直接读取

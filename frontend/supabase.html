@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<!--
+  姓名：方天箫 | 学号：24001010733 | 时间：2026-11-27 | 大模型：Tencent Hunyuan Hy
+  文件：supabase.html
+  说明：知乎新闻 Supabase 数据页，原生 HTML/CSS/JS 通过 REST 读取三张表数据，无第三方依赖。
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="方天箫 · 知乎的模仿与制作 · Supabase 知乎新闻数据库" />
+  <title>Supabase 知乎新闻 · 知乎的模仿与制作</title>
+  <link rel="stylesheet" href="css/Fangtx_supabase.css" />
+</head>
+<body>
+  <canvas id="Fangtx_bgCanvas" class="Fangtx_bgCanvas" aria-hidden="true"></canvas>
+  <div class="Fangtx_aurora Fangtx_auroraLeft" aria-hidden="true"></div>
+  <div class="Fangtx_aurora Fangtx_auroraRight" aria-hidden="true"></div>
+
+  <div class="Fangtx_page">
+    <header class="Fangtx_topbar">
+      <div class="Fangtx_brand">
+        <span class="Fangtx_brandMark">知</span>
+        <span class="Fangtx_brandText">知乎 <em>Supabase</em></span>
+      </div>
+      <a class="Fangtx_backLink" href="index.html">← 返回首页</a>
+    </header>
+
+    <main class="Fangtx_main">
+      <div class="Fangtx_pageHead">
+        <h1 class="Fangtx_pageTitle">知乎新闻 · Supabase 数据库</h1>
+        <p class="Fangtx_pageSubtitle">
+          数据来自 Supabase PostgreSQL 的 fangtx_news / fangtx_topic / fangtx_author 三张表，
+          开启 RLS，匿名可读、仅 service_role 可写。
+        </p>
+      </div>
+
+      <!-- REST 接口链接区 -->
+      <section class="Fangtx_apiBar">
+        <div class="Fangtx_apiHead">
+          <span class="Fangtx_apiBadge">REST 接口（PostgREST）</span>
+          <span class="Fangtx_apiMethod">GET</span>
+        </div>
+        <div class="Fangtx_apiLinks">
+          <a class="Fangtx_apiLink" id="Fangtx_linkNews" href="#" target="_blank" rel="noopener">
+            <span class="Fangtx_apiPath">/rest/v1/fangtx_news?select=*</span>
+            <span class="Fangtx_apiGo">新闻列表 ↗</span>
+          </a>
+          <a class="Fangtx_apiLink" id="Fangtx_linkTopic" href="#" target="_blank" rel="noopener">
+            <span class="Fangtx_apiPath">/rest/v1/fangtx_topic?select=*</span>
+            <span class="Fangtx_apiGo">话题分类 ↗</span>
+          </a>
+          <a class="Fangtx_apiLink" id="Fangtx_linkAuthor" href="#" target="_blank" rel="noopener">
+            <span class="Fangtx_apiPath">/rest/v1/fangtx_author?select=*</span>
+            <span class="Fangtx_apiGo">作者列表 ↗</span>
+          </a>
+        </div>
+        <p class="Fangtx_apiTip">接口在新窗口打开时需浏览器携带 apikey 请求头；下方页面使用匿名密钥读取并渲染数据。</p>
+      </section>
+
+      <!-- 匿名密钥配置区 -->
+      <section class="Fangtx_keyBar">
+        <label class="Fangtx_keyLabel" for="Fangtx_keyInput">匿名读取密钥（anon / publishable key）</label>
+        <div class="Fangtx_keyRow">
+          <input class="Fangtx_keyInput" id="Fangtx_keyInput" type="text" autocomplete="off"
+                 placeholder="粘贴 Supabase Project API keys 中的 anon / publishable key" />
+          <button class="Fangtx_keyBtn" type="button" id="Fangtx_keyBtn">保存并加载</button>
+        </div>
+        <p class="Fangtx_keyTip">
+          获取路径：Supabase 控制台 → 项目 → Project Settings → API → Project API keys → anon / publishable key。
+          密钥仅保存在本机浏览器，用于以 anon 角色读取开启了 RLS 的表。
+        </p>
+      </section>
+
+      <!-- 状态提示区 -->
+      <div class="Fangtx_result Fangtx_resultHidden" id="Fangtx_result" role="status" aria-live="polite"></div>
+
+      <!-- 数据概览 -->
+      <div class="Fangtx_overview" id="Fangtx_overview">
+        <div class="Fangtx_overviewItem">
+          <span class="Fangtx_overviewNum" id="Fangtx_newsCount">--</span>
+          <span class="Fangtx_overviewLabel">新闻文章</span>
+        </div>
+        <div class="Fangtx_overviewItem">
+          <span class="Fangtx_overviewNum" id="Fangtx_topicCount">--</span>
+          <span class="Fangtx_overviewLabel">话题分类</span>
+        </div>
+        <div class="Fangtx_overviewItem">
+          <span class="Fangtx_overviewNum" id="Fangtx_authorCount">--</span>
+          <span class="Fangtx_overviewLabel">作者</span>
+        </div>
+        <div class="Fangtx_overviewItem">
+          <span class="Fangtx_overviewNum" id="Fangtx_viewsSum">--</span>
+          <span class="Fangtx_overviewLabel">累计阅读</span>
+        </div>
+      </div>
+
+      <!-- 新闻列表 -->
+      <section class="Fangtx_section">
+        <div class="Fangtx_sectionHead">
+          <h2 class="Fangtx_sectionTitle">新闻文章</h2>
+          <span class="Fangtx_sectionHintText">按发布时间倒序 · 关联话题与作者</span>
+        </div>
+        <div class="Fangtx_newsList" id="Fangtx_newsList"></div>
+      </section>
+
+      <!-- 话题与作者两栏 -->
+      <div class="Fangtx_twoCol">
+        <section class="Fangtx_section">
+          <div class="Fangtx_sectionHead">
+            <h2 class="Fangtx_sectionTitle">话题分类</h2>
+            <span class="Fangtx_sectionHintText">来自 fangtx_topic</span>
+          </div>
+          <div class="Fangtx_topicList" id="Fangtx_topicList"></div>
+        </section>
+        <section class="Fangtx_section">
+          <div class="Fangtx_sectionHead">
+            <h2 class="Fangtx_sectionTitle">作者</h2>
+            <span class="Fangtx_sectionHintText">来自 fangtx_author</span>
+          </div>
+          <div class="Fangtx_authorList" id="Fangtx_authorList"></div>
+        </section>
+      </div>
+
+      <!-- 原始 JSON 数据展示 -->
+      <section class="Fangtx_rawSection">
+        <button class="Fangtx_rawToggle" type="button" id="Fangtx_rawToggle" aria-expanded="false">
+          <span>查看 REST 接口返回的原始数据（JSON）</span>
+          <span class="Fangtx_rawArrow" aria-hidden="true">▾</span>
+        </button>
+        <pre class="Fangtx_rawBox" id="Fangtx_rawBox" hidden></pre>
+      </section>
+    </main>
+
+    <footer class="Fangtx_footer">
+      <p>方天箫 · 24001010733 · 知乎的模仿与制作（模仿）</p>
+    </footer>
+  </div>
+
+  <script src="js/Fangtx_supabase_config.js"></script>
+  <script src="js/Fangtx_supabase.js"></script>
+</body>
+</html>

@@ -21,6 +21,7 @@ Fangtx_router.get('/gallery', Fangtx_getGalleryList);
 Fangtx_router.post('/chat', Fangtx_chat);
 Fangtx_router.post('/harness/extract', Fangtx_extract);
 Fangtx_router.post('/harness/ocr', Fangtx_ocr);
+Fangtx_router.post('/harness/image', Fangtx_ocr);
 Fangtx_router.get('/knowledge/files', Fangtx_knowledgeController.Fangtx_listFiles);
 Fangtx_router.post('/knowledge/upload', Fangtx_knowledgeController.Fangtx_uploadFile);
 Fangtx_router.delete('/knowledge/file/:id', Fangtx_knowledgeController.Fangtx_deleteFile);

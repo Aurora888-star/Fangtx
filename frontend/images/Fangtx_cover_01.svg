@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1e3a8a"/><stop offset="1" stop-color="#0ea5e9"/></linearGradient></defs>
+  <rect width="640" height="360" fill="url(#g)"/>
+  <circle cx="540" cy="70" r="120" fill="#ffffff" opacity="0.08"/>
+  <circle cx="90" cy="310" r="100" fill="#ffffff" opacity="0.06"/>
+  <text x="40" y="90" fill="#ffffff" font-family="Microsoft YaHei,sans-serif" font-size="22" opacity="0.85">人工智能</text>
+  <text x="40" y="230" fill="#ffffff" font-family="Microsoft YaHei,sans-serif" font-size="58" font-weight="bold">AI FORWARD</text>
+  <text x="40" y="285" fill="#ffffff" font-family="Microsoft YaHei,sans-serif" font-size="20" opacity="0.85">大模型 · 多模态 · 新应用</text>
+</svg>

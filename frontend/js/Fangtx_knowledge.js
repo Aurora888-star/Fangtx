@@ -228,6 +228,8 @@
   }
 
   // ============ RAG 问答 ============
+  var Fangtx_activeAskController = null;
+
   Fangtx_form.addEventListener('submit', function (Fangtx_e) {
     Fangtx_e.preventDefault();
     if (Fangtx_sending) return;
@@ -248,10 +250,15 @@
 
     var Fangtx_thinking = Fangtx_appendThinking();
 
+    // 95 秒超时保护：后端最多重试 3 次（约 77 秒），前端留余量，避免无限卡在“思考中”
+    Fangtx_activeAskController = new AbortController();
+    var Fangtx_askTimer = setTimeout(function () { Fangtx_activeAskController.abort(); }, 95000);
+
     fetch(Fangtx_apiUrl('/api/knowledge/ask'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: Fangtx_question })
+      body: JSON.stringify({ question: Fangtx_question }),
+      signal: Fangtx_activeAskController.signal
     })
       .then(function (Fangtx_r) { return Fangtx_r.json(); })
       .then(function (Fangtx_data) {
@@ -272,9 +279,14 @@
       .catch(function (Fangtx_err) {
         console.error('[Fangtx] 问答请求异常:', Fangtx_err);
         if (Fangtx_thinking && Fangtx_thinking.parentNode) Fangtx_thinking.parentNode.removeChild(Fangtx_thinking);
-        Fangtx_appendMessage('assistant', '抱歉，网络请求失败：' + Fangtx_err.message, true);
+        var Fangtx_errMsg = Fangtx_err.name === 'AbortError'
+          ? '请求超时（已等待 95 秒），大模型可能繁忙，请稍后重试'
+          : '网络请求失败：' + Fangtx_err.message;
+        Fangtx_appendMessage('assistant', '抱歉，' + Fangtx_errMsg, true);
       })
       .finally(function () {
+        clearTimeout(Fangtx_askTimer);
+        Fangtx_activeAskController = null;
         Fangtx_sending = false;
         Fangtx_sendBtn.disabled = false;
         Fangtx_input.focus();

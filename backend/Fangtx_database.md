@@ -134,3 +134,106 @@ INSERT INTO Fangtx_knowledge_chunk (Fangtx_file_id, Fangtx_chunk_index, Fangtx_c
 > 完整测试数据（33 条分块）见 `backend/Fangtx_knowledge_init.sql`，在新机器上可按文件顺序完整重建。
 
 > 后续每次建表 / 改表 / 插入测试数据后，将继续按执行顺序在此追加 SQL。
+
+---
+
+## 2026-11-27 · Supabase（PostgreSQL）知乎新闻数据库
+
+> 本次数据库使用 Supabase 托管 PostgreSQL，与上方 MySQL 库相互独立。
+> 完整脚本见 `backend/Fangtx_supabase_init.sql` 与 `backend/Fangtx_supabase_seed.sql`。
+
+执行顺序 1 —— 建表、外键、索引、RLS 与策略（完整 SQL 见 Fangtx_supabase_init.sql）：
+
+```sql
+CREATE TABLE public.fangtx_topic (
+  fangtx_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  fangtx_name TEXT NOT NULL,
+  fangtx_slug TEXT,
+  fangtx_description TEXT,
+  fangtx_followers INTEGER NOT NULL DEFAULT 0,
+  fangtx_sort_order INTEGER NOT NULL DEFAULT 0,
+  fangtx_created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE public.fangtx_author (
+  fangtx_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  fangtx_name TEXT NOT NULL,
+  fangtx_bio TEXT,
+  fangtx_avatar_url TEXT,
+  fangtx_followers INTEGER NOT NULL DEFAULT 0,
+  fangtx_is_verified BOOLEAN NOT NULL DEFAULT false,
+  fangtx_created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE public.fangtx_news (
+  fangtx_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  fangtx_title TEXT NOT NULL,
+  fangtx_summary TEXT,
+  fangtx_topic_id BIGINT REFERENCES public.fangtx_topic(fangtx_id),
+  fangtx_author_id BIGINT REFERENCES public.fangtx_author(fangtx_id),
+  fangtx_source TEXT,
+  fangtx_cover_url TEXT,
+  fangtx_publish_time TIMESTAMPTZ NOT NULL DEFAULT now(),
+  fangtx_view_count INTEGER NOT NULL DEFAULT 0,
+  fangtx_like_count INTEGER NOT NULL DEFAULT 0,
+  fangtx_is_hot BOOLEAN NOT NULL DEFAULT false,
+  fangtx_created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX fangtx_news_topic_idx ON public.fangtx_news(fangtx_topic_id);
+CREATE INDEX fangtx_news_publish_idx ON public.fangtx_news(fangtx_publish_time DESC);
+
+ALTER TABLE public.fangtx_topic ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.fangtx_author ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.fangtx_news ENABLE ROW LEVEL SECURITY;
+
+GRANT SELECT ON TABLE public.fangtx_topic TO anon, authenticated;
+GRANT SELECT ON TABLE public.fangtx_author TO anon, authenticated;
+GRANT SELECT ON TABLE public.fangtx_news TO anon, authenticated;
+
+-- 撤销 anon/authenticated 的默认写权限，写入仅 service_role（RLS 无写策略 + 表级无写授权）
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.fangtx_topic FROM anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.fangtx_author FROM anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.fangtx_news FROM anon, authenticated;
+GRANT ALL ON TABLE public.fangtx_topic TO service_role;
+GRANT ALL ON TABLE public.fangtx_author TO service_role;
+GRANT ALL ON TABLE public.fangtx_news TO service_role;
+
+CREATE POLICY "允许匿名读取" ON public.fangtx_topic FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "允许匿名读取" ON public.fangtx_author FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "允许匿名读取" ON public.fangtx_news FOR SELECT TO anon, authenticated USING (true);
+```
+
+执行顺序 2 —— 插入测试数据（每表 8 条中文模拟数据，完整 INSERT 见 Fangtx_supabase_seed.sql）：
+
+```sql
+INSERT INTO public.fangtx_topic (fangtx_name, fangtx_slug, fangtx_description, fangtx_followers, fangtx_sort_order) VALUES
+('人工智能', 'ai', '聚焦大模型、算法与智能应用的前沿讨论', 1286000, 1),
+('科技数码', 'digital', '手机、电脑与智能硬件的评测和选购经验', 986400, 2),
+('互联网', 'internet', '行业动态、产品观察与平台经济分析', 875200, 3),
+('财经商业', 'finance', '宏观经济、投资理财与创业公司观察', 654300, 4),
+('社会观察', 'society', '热点事件解读与公共议题理性讨论', 543100, 5),
+('科学探索', 'science', '基础科学研究、航天与自然科学普及', 432800, 6),
+('职场发展', 'career', '求职经验、职业规划与团队协作方法', 321500, 7),
+('文化娱乐', 'culture', '影视、阅读与流行文化的内容分享', 298700, 8);
+
+INSERT INTO public.fangtx_author (fangtx_name, fangtx_bio, fangtx_avatar_url, fangtx_followers, fangtx_is_verified) VALUES
+('知乎科技', '知乎官方科技账号，每日精选前沿科技资讯', NULL, 1286000, true),
+('AI 观察者', '关注大模型落地与 AI 产业趋势的独立作者', NULL, 386400, true),
+('数码老张', '十年数码评测经验，专注真实场景体验分享', NULL, 275200, true),
+('财经观察员', '财经媒体从业者，擅长用数据解读商业事件', NULL, 198300, true),
+('深度报道组', '专注社会热点的深度调查与事实核查', NULL, 156700, false),
+('科学漫谈', '科普创作者，让复杂科学变得通俗易懂', NULL, 143500, true),
+('职场引路人', '人力资源从业者，分享求职与成长方法论', NULL, 98600, false),
+('光影记录者', '影视与文化的长期观察者，每周更新片单', NULL, 76400, false);
+
+INSERT INTO public.fangtx_news (fangtx_title, fangtx_summary, fangtx_topic_id, fangtx_author_id, fangtx_source, fangtx_cover_url, fangtx_publish_time, fangtx_view_count, fangtx_like_count, fangtx_is_hot) VALUES
+('国产大模型迎来密集更新，多模态能力成为竞争焦点', '近一个月多家厂商发布新一代大模型，长文本理解、图像生成与工具调用能力显著提升，行业竞争从参数规模转向实际应用效果。', 1, 2, '知乎日报', 'images/Fangtx_cover_01.svg', '2026-11-26 09:30:00+08', 186420, 12580, true),
+('2026 年旗舰手机影像横评：谁才是真正的夜景之王', '我们选取八款主流旗舰机型，在暗光、逆光、人像等场景下进行实拍对比，用同一套标准给出客观结论。', 2, 3, '数码实验室', 'images/Fangtx_cover_02.svg', '2026-11-25 14:20:00+08', 142680, 8960, true),
+('开源社区加速崛起：国内开发者贡献量连续三个季度增长', '最新社区报告显示，国内开发者在基础软件与 AI 工具链方向的贡献持续上升，开源正在成为技术创新的重要基础设施。', 3, 1, '知乎科技', 'images/Fangtx_cover_03.svg', '2026-11-24 11:05:00+08', 98530, 6240, false),
+('消费回暖信号显现：三季度服务零售额同比增长明显', '文旅、餐饮与本地生活服务成为增长主力，专家提醒关注结构分化与居民消费意愿的持续修复。', 4, 4, '财经观察', 'images/Fangtx_cover_04.svg', '2026-11-23 16:45:00+08', 76210, 4180, false),
+('城市公共交通优化观察：让通勤更高效的三个关键改变', '从线路调整到换乘体验，多个城市正在用更精细的运营方式提升公共交通吸引力，市民反馈呈现积极变化。', 5, 5, '城市观察', 'images/Fangtx_cover_05.svg', '2026-11-22 08:15:00+08', 65840, 3920, false),
+('好奇号之后：人类火星探索下一步要回答哪些问题', '随着采样返回计划推进，火星地质、气候与潜在生命痕迹成为下一阶段研究重点，科学家解释了其中的关键难点。', 6, 6, '科学漫谈', 'images/Fangtx_cover_06.svg', '2026-11-21 20:10:00+08', 54320, 3610, false),
+('秋招复盘：技术岗面试最常考察的五类能力', '结合上百份面经与一线面试官反馈，总结技术岗在基础、项目、沟通与工程思维上的高频考察点。', 7, 7, '职场周刊', 'images/Fangtx_cover_07.svg', '2026-11-20 19:00:00+08', 47860, 2870, false),
+('年度片单出炉：十部值得反复观看的华语电影', '从叙事结构到影像表达，我们挑选了十部经得起时间检验的华语作品，并附上观影理由与适合人群。', 8, 8, '光影记录', 'images/Fangtx_cover_08.svg', '2026-11-19 10:40:00+08', 39540, 2140, false);
+```

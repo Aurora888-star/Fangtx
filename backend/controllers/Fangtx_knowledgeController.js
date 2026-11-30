@@ -20,12 +20,25 @@ if (!fs.existsSync(Fangtx_uploadDir)) fs.mkdirSync(Fangtx_uploadDir, { recursive
 
 const Fangtx_allowedExt = ['doc', 'docx', 'ppt', 'pptx', 'pdf', 'txt', 'md'];
 
+// 修复 multer/busboy 以 latin1 解码 multipart 文件名导致的中文乱码
+function Fangtx_decodeFilename(Fangtx_name) {
+  if (!Fangtx_name) return '';
+  try {
+    const Fangtx_decoded = Buffer.from(Fangtx_name, 'latin1').toString('utf8');
+    // 若解码出替换字符，说明原字符串并非 UTF-8 字节的 latin1 表示，保留原值
+    return Fangtx_decoded.indexOf('\uFFFD') === -1 ? Fangtx_decoded : Fangtx_name;
+  } catch (Fangtx_err) {
+    return Fangtx_name;
+  }
+}
+
 // multer 上传配置：限制 10MB，文件名加时间戳前缀避免冲突
 const Fangtx_storage = multer.diskStorage({
   destination: function (Fangtx_req, Fangtx_file, Fangtx_cb) {
     Fangtx_cb(null, Fangtx_uploadDir);
   },
   filename: function (Fangtx_req, Fangtx_file, Fangtx_cb) {
+    Fangtx_file.originalname = Fangtx_decodeFilename(Fangtx_file.originalname);
     const Fangtx_ext = path.extname(Fangtx_file.originalname).toLowerCase();
     const Fangtx_name = 'Fangtx_' + Date.now() + '_' + Math.floor(Math.random() * 1000) + Fangtx_ext;
     Fangtx_cb(null, Fangtx_name);
@@ -184,7 +197,33 @@ async function Fangtx_retrieveChunks(Fangtx_question, Fangtx_topK) {
   });
 
   Fangtx_scored.sort(function (Fangtx_a, Fangtx_b) { return Fangtx_b.Fangtx_score - Fangtx_a.Fangtx_score; });
-  return Fangtx_scored.filter(function (Fangtx_r) { return Fangtx_r.Fangtx_score > 0; }).slice(0, Fangtx_topK || 4);
+  const Fangtx_matched = Fangtx_scored.filter(function (Fangtx_r) { return Fangtx_r.Fangtx_score > 0; });
+
+  // 概括/总结类问题：关键词匹配常命中零散片段，补充最相关文件开头的分块（标题/目录/摘要）提升概括质量
+  if (/概括|总结|大意|讲了什么|主要内容|摘要|综述|介绍/.test(Fangtx_question) && Fangtx_matched.length) {
+    // 找出得分最高的文件，只补充该文件的开头分块，避免混入其他文件
+    const Fangtx_fileScores = {};
+    Fangtx_matched.forEach(function (Fangtx_r) {
+      Fangtx_fileScores[Fangtx_r.Fangtx_file_id] = (Fangtx_fileScores[Fangtx_r.Fangtx_file_id] || 0) + Fangtx_r.Fangtx_score;
+    });
+    const Fangtx_topFileId = Number(Object.keys(Fangtx_fileScores).sort(function (Fangtx_a, Fangtx_b) {
+      return Fangtx_fileScores[Fangtx_b] - Fangtx_fileScores[Fangtx_a];
+    })[0]);
+
+    // 论文分块按行切分很碎，取前 40 块可覆盖封面与完整目录
+    const Fangtx_tops = Fangtx_rows.filter(function (Fangtx_r) {
+      return Fangtx_r.Fangtx_file_id === Fangtx_topFileId && Fangtx_r.Fangtx_chunk_index <= 40;
+    });
+    const Fangtx_seen = {};
+    Fangtx_tops.concat(Fangtx_matched).forEach(function (Fangtx_r) {
+      Fangtx_seen[Fangtx_r.Fangtx_id] = Fangtx_r;
+    });
+    return Object.keys(Fangtx_seen)
+      .map(function (Fangtx_k) { return Fangtx_seen[Fangtx_k]; })
+      .sort(function (Fangtx_a, Fangtx_b) { return Fangtx_a.Fangtx_chunk_index - Fangtx_b.Fangtx_chunk_index; });
+  }
+
+  return Fangtx_matched.slice(0, Fangtx_topK || 4);
 }
 
 // ============ 基于知识库的问答（RAG） ============
@@ -239,55 +278,81 @@ const Fangtx_ask = async (Fangtx_req, Fangtx_res) => {
     return Fangtx_res.json({ code: 5001, msg: '服务端未配置 API Key', data: null });
   }
 
-  try {
-    const Fangtx_response = await fetch(Fangtx_apiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + Fangtx_apiKey },
-      body: JSON.stringify(Fangtx_payload)
-    });
-    const Fangtx_result = await Fangtx_response.json();
+  // 自动重试：单次 25 秒超时，最多尝试 3 次，应对偶发网络中断/超时/429 限流
+  const Fangtx_maxAttempts = 3;
+  let Fangtx_lastError = null;
 
-    // ===== 控制台输出：从大模型接收到的数据 =====
-    console.log('========== [Fangtx][RAG] 从大模型接收到的数据 ==========');
-    console.log('HTTP 状态:', Fangtx_response.status);
-    console.log('响应体:', JSON.stringify(Fangtx_result, null, 2));
-    console.log('=========================================================');
+  for (let Fangtx_attempt = 1; Fangtx_attempt <= Fangtx_maxAttempts; Fangtx_attempt++) {
+    try {
+      const Fangtx_response = await fetch(Fangtx_apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + Fangtx_apiKey },
+        body: JSON.stringify(Fangtx_payload),
+        signal: AbortSignal.timeout(25000)
+      });
+      const Fangtx_result = await Fangtx_response.json();
 
-    if (!Fangtx_response.ok) {
-      const Fangtx_errorMsg = (Fangtx_result && Fangtx_result.error && Fangtx_result.error.message) ||
-        ('大模型接口请求失败（HTTP ' + Fangtx_response.status + '）');
-      return Fangtx_res.json({ code: 5002, msg: '大模型请求失败: ' + Fangtx_errorMsg, data: null });
-    }
+      // ===== 控制台输出：从大模型接收到的数据 =====
+      console.log('========== [Fangtx][RAG] 从大模型接收到的数据（第 ' + Fangtx_attempt + ' 次） ==========');
+      console.log('HTTP 状态:', Fangtx_response.status);
+      console.log('响应体:', JSON.stringify(Fangtx_result, null, 2));
+      console.log('=========================================================');
 
-    const Fangtx_choice = Fangtx_result && Fangtx_result.choices && Fangtx_result.choices[0];
-    const Fangtx_reply = Fangtx_choice && Fangtx_choice.message && Fangtx_choice.message.content;
-    if (!Fangtx_reply) {
-      return Fangtx_res.json({ code: 5003, msg: '大模型未返回有效内容', data: null });
-    }
-
-    Fangtx_res.json({
-      code: 0,
-      msg: '知识库问答成功',
-      data: {
-        reply: Fangtx_reply,
-        question: Fangtx_question,
-        sources: Fangtx_retrieved.map(function (Fangtx_r) {
-          return {
-            Fangtx_filename: Fangtx_r.Fangtx_filename,
-            Fangtx_chunk_index: Fangtx_r.Fangtx_chunk_index,
-            Fangtx_score: Fangtx_r.Fangtx_score,
-            Fangtx_content: Fangtx_r.Fangtx_content
-          };
-        }),
-        usage: Fangtx_result.usage || null,
-        requestPayload: Fangtx_payload,
-        rawResponse: Fangtx_result
+      // 429 限流或 5xx 服务错误：可重试
+      if ((Fangtx_response.status === 429 || Fangtx_response.status >= 500) && Fangtx_attempt < Fangtx_maxAttempts) {
+        Fangtx_lastError = new Error('大模型接口返回 HTTP ' + Fangtx_response.status);
+        console.warn('[Fangtx][RAG] 请求失败，1 秒后重试（' + Fangtx_attempt + '/' + Fangtx_maxAttempts + '）');
+        await new Promise(function (Fangtx_r) { setTimeout(Fangtx_r, 1000); });
+        continue;
       }
-    });
-  } catch (Fangtx_err) {
-    console.error('[Fangtx][RAG] 请求异常:', Fangtx_err.message);
-    Fangtx_res.json({ code: 5004, msg: '请求大模型异常: ' + Fangtx_err.message, data: null });
+
+      if (!Fangtx_response.ok) {
+        const Fangtx_errorMsg = (Fangtx_result && Fangtx_result.error && Fangtx_result.error.message) ||
+          ('大模型接口请求失败（HTTP ' + Fangtx_response.status + '）');
+        return Fangtx_res.json({ code: 5002, msg: '大模型请求失败: ' + Fangtx_errorMsg, data: null });
+      }
+
+      const Fangtx_choice = Fangtx_result && Fangtx_result.choices && Fangtx_result.choices[0];
+      const Fangtx_reply = Fangtx_choice && Fangtx_choice.message && Fangtx_choice.message.content;
+      if (!Fangtx_reply) {
+        return Fangtx_res.json({ code: 5003, msg: '大模型未返回有效内容', data: null });
+      }
+
+      return Fangtx_res.json({
+        code: 0,
+        msg: '知识库问答成功',
+        data: {
+          reply: Fangtx_reply,
+          question: Fangtx_question,
+          sources: Fangtx_retrieved.map(function (Fangtx_r) {
+            return {
+              Fangtx_filename: Fangtx_r.Fangtx_filename,
+              Fangtx_chunk_index: Fangtx_r.Fangtx_chunk_index,
+              Fangtx_score: Fangtx_r.Fangtx_score,
+              Fangtx_content: Fangtx_r.Fangtx_content
+            };
+          }),
+          usage: Fangtx_result.usage || null,
+          requestPayload: Fangtx_payload,
+          rawResponse: Fangtx_result
+        }
+      });
+    } catch (Fangtx_err) {
+      Fangtx_lastError = Fangtx_err;
+      const Fangtx_isTimeout = Fangtx_err.name === 'TimeoutError' || Fangtx_err.name === 'AbortError';
+      console.warn('[Fangtx][RAG] 第 ' + Fangtx_attempt + '/' + Fangtx_maxAttempts + ' 次请求异常:',
+        Fangtx_err.name, Fangtx_err.message);
+      if (Fangtx_attempt < Fangtx_maxAttempts) {
+        await new Promise(function (Fangtx_r) { setTimeout(Fangtx_r, 1000); });
+        continue;
+      }
+      const Fangtx_msg = Fangtx_isTimeout
+        ? '大模型响应超时（已重试 ' + Fangtx_maxAttempts + ' 次），请稍后再试'
+        : '请求大模型异常: ' + Fangtx_err.message;
+      return Fangtx_res.json({ code: 5004, msg: Fangtx_msg, data: null });
+    }
   }
+  return Fangtx_res.json({ code: 5004, msg: '请求大模型失败: ' + (Fangtx_lastError && Fangtx_lastError.message || '未知错误'), data: null });
 };
 
 module.exports = {
